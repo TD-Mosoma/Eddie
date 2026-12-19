@@ -114,39 +114,42 @@ function validateAnalysis(value, noteText = "") {
     throw new Error("The AI response did not match Eddie's expected format.");
   }
   const referenceDate = extractReferenceDate(noteText);
-  const actionItems = value.actionItems.slice(0,30).filter(item=>item && typeof item.title==="string" && item.title.trim()).map(item=>{
-    const sourceText = typeof item.sourceText==="string"?item.sourceText.slice(0,500):"";
-    // Resolve yearless explicit deadlines against the meeting date in the source note.
-    const groundedDate = sourceText ? parseExplicitDate(sourceText, referenceDate) : null;
-    return {
-      title:item.title.trim().slice(0,200),
-    keyPoints: Array.isArray(value.keyPoints) ? value.keyPoints.filter(v=>typeof v==="string").slice(0,12) : [],
-    warnings: Array.isArray(value.warnings) ? value.warnings.filter(v=>typeof v==="string").slice(0,12) : [],
-    actionItems
-      title:item.title.trim().slice(0,200),
-      description:typeof item.description==="string"?item.description.slice(0,1000):"",
-      owner:typeof item.owner==="string" && item.owner.trim()?item.owner.trim().slice(0,80):null,
-      dueDate:typeof item.dueDate==="string" && /^\d{4}-\d{2}-\d{2}$/.test(item.dueDate)?item.dueDate:null,
-      priority:["Low","Medium","High"].includes(item.priority)?item.priority:"Medium",
-      needsClarification:Boolean(item.needsClarification) || !item.owner || !item.dueDate,
-      sourceText
-    };
-  });
+  const actionItems = value.actionItems.slice(0,30)
+    .filter(item => item && typeof item.title === "string" && item.title.trim())
+    .map(item => {
+      const sourceText = typeof item.sourceText === "string" ? item.sourceText.slice(0,500) : "";
+      // Resolve yearless explicit deadlines against the meeting date in the source note.
+      const groundedDate = sourceText ? parseExplicitDate(sourceText, referenceDate) : null;
+      return {
+        title: item.title.trim().slice(0,200),
+        description: typeof item.description === "string" ? item.description.slice(0,1000) : "",
+        owner: typeof item.owner === "string" && item.owner.trim() ? item.owner.trim().slice(0,80) : null,
+        dueDate: groundedDate || (typeof item.dueDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(item.dueDate) ? item.dueDate : null),
+        priority: ["Low","Medium","High"].includes(item.priority) ? item.priority : "Medium",
+        needsClarification: Boolean(item.needsClarification) || !item.owner || !item.dueDate,
+        sourceText
+      };
+    });
+
   // Deterministic backstop: retain explicit named-person commitments if the model omits one.
   if (noteText) {
     const ruleItems = analyseWithRules(noteText, referenceDate).actionItems;
     for (const candidate of ruleItems) {
-      if (!candidate.owner || !/\\bwill\\b/i.test(candidate.sourceText)) continue;
+      if (!candidate.owner || !/\bwill\b/i.test(candidate.sourceText)) continue;
       const alreadyIncluded = actionItems.some(item =>
         item.sourceText.trim().toLowerCase() === candidate.sourceText.trim().toLowerCase()
       );
       if (!alreadyIncluded) actionItems.push(candidate);
     }
   }
+
   return {
     summary: value.summary.slice(0,3000),
+    keyPoints: Array.isArray(value.keyPoints) ? value.keyPoints.filter(v => typeof v === "string").slice(0,12) : [],
+    warnings: Array.isArray(value.warnings) ? value.warnings.filter(v => typeof v === "string").slice(0,12) : [],
+    actionItems
+  };
 }
-
 async function analyseWithGemini(noteText) {
   const model = process.env.GEMINI_MODEL || "gemini-2.5-flash";
   const endpoint = "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent";
