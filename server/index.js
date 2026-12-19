@@ -64,6 +64,7 @@ function analyseWithRules(noteText) {
       .replace(/^([A-Z][a-z]{1,20})\s+(?:will|to)\s+/, "")
       .replace(/^I\s+will\s+/i, "")
       .replace(/^I\s+(?:need|should|must)\s+to\s+/i, "")
+      .replace(/^Need someone\s+to\s+/i, "Find someone to ")
       .trim();
     return {
       title: title.charAt(0).toUpperCase() + title.slice(1),
