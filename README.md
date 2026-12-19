@@ -37,7 +37,7 @@ API health check: http://localhost:3001/api/health
 2. Put it in `server/.env` as `GEMINI_API_KEY=your_key_here`.
 3. Restart the backend.
 
-The default model is `gemini-3.8-flash`; override it with `GEMINI_MODEL` if needed. The key stays on the server. Never put it in a `VITE_` variable or commit a real `.env` file. Without a key, the app uses a clearly labelled demo analyser.
+The default model is `gemini-2.5-flash`; override it with `GEMINI_MODEL` if needed. The key stays on the server. Never put it in a `VITE_` variable or commit a real `.env` file. Without a key, the app uses a clearly labelled demo analyser.
 
 ## Notes analysis behaviour
 - The original note is preserved in browser-local history.
