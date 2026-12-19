@@ -1,9 +1,155 @@
 import "dotenv/config";
 import express from "express";
 import cors from "cors";
+
 const app = express();
 const port = Number(process.env.PORT) || 3001;
 app.use(cors({ origin: process.env.CLIENT_ORIGIN || "http://localhost:5173" }));
 app.use(express.json({ limit: "1mb" }));
-app.get("/api/health", (_req, res) => res.json({ status: "ok", service: "eddie-api" }));
-app.listen(port, () => console.log("Eddie API listening on port " + port));
+
+const responseShape = {
+  summary: "A concise, source-grounded summary.",
+  keyPoints: ["Important point"],
+  warnings: ["Uncertainty or missing detail that needs attention"],
+  actionItems: [{
+    title: "A clear action",
+    description: "Optional context",
+    owner: null,
+    dueDate: null,
+    priority: "Medium",
+    needsClarification: false,
+    sourceText: "The exact note fragment supporting this task"
+  }]
+};
+
+function parseExplicitDate(text) {
+  const match = text.match(/\b(?:by|before|due(?:\s+on)?)\s+(\d{1,2})\s+(January|February|March|April|May|June|July|August|September|October|November|December)\b/i);
+  if (!match) return null;
+  const monthNames = ["january","february","march","april","may","june","july","august","september","october","november","december"];
+  const month = monthNames.indexOf(match[2].toLowerCase());
+  const day = Number(match[1]);
+  const now = new Date();
+  let year = now.getFullYear();
+  let date = new Date(Date.UTC(year, month, day));
+  if (date < new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()))) {
+    date = new Date(Date.UTC(year + 1, month, day));
+  }
+  if (date.getUTCMonth() !== month || date.getUTCDate() !== day) return null;
+  return date.toISOString().slice(0,10);
+}
+
+function analyseWithRules(noteText) {
+  const lines = noteText.split(/\n+/).map(line => line.trim()).filter(Boolean);
+  const candidates = lines.filter(line => /\b(will|to|need to|needs to|must|should|follow up|ask|prepare|finish|complete|review|send|write|update|test|book|confirm|decide|check|create|organise|organize|sort out)\b/i.test(line) && !/^#{1,3}\s/.test(line));
+  const actionItems = candidates.slice(0,20).map((line) => {
+    const clean = line.replace(/^[-*•\d.)\s]+/, "").replace(/[.!]+$/, "").trim();
+    let owner = null;
+    const namedOwner = clean.match(/\b([A-Z][a-z]{1,20})\s+(?:will|to)\s+/);
+    if (namedOwner) owner = namedOwner[1];
+    else if (/\bI\s+will\s+/i.test(clean) || /^I\s+(?:need|should|must)\s+to\s+/i.test(clean)) owner = "You";
+    const dueDate = parseExplicitDate(clean);
+    const priority = /\b(urgent|asap|critical|immediately)\b/i.test(clean) ? "High" : "Medium";
+    const title = clean.replace(/^([A-Z][a-z]{1,20})\s+(?:will|to)\s+/,"").replace(/^I\s+will\s+/i,"").replace(/^I\s+(?:need|should|must)\s+to\s+/i,"").trim();
+    return {
+      title: title.charAt(0).toUpperCase()+title.slice(1),
+      description: "",
+      owner,
+      dueDate,
+      priority,
+      needsClarification: !owner || !dueDate,
+      sourceText: line
+    };
+  }).filter(item => item.title.length > 3);
+  const warnings = [];
+  if (actionItems.some(item => !item.owner)) warnings.push("Some actions do not have a clearly stated owner. Add one only when you can confirm it.");
+  if (actionItems.some(item => !item.dueDate)) warnings.push("Some actions have no explicit calendar deadline. No dates have been assumed.");
+  if (!actionItems.length) warnings.push("No clear action statements were identified. You can still save this note and add tasks manually.");
+  return {
+    summary: lines.slice(0,4).join(" ").slice(0,500) || "No note content was provided.",
+    keyPoints: lines.filter(line => !candidates.includes(line)).slice(0,6),
+    warnings,
+    actionItems
+  };
+}
+
+function extractJson(text) {
+  const cleaned = text.trim().replace(/^\`\`\`(?:json)?\s*/i,"").replace(/\s*\`\`\`$/,"");
+  const first = cleaned.indexOf("{");
+  const last = cleaned.lastIndexOf("}");
+  if (first < 0 || last <= first) throw new Error("AI provider returned an invalid structured response.");
+  return JSON.parse(cleaned.slice(first,last+1));
+}
+
+function validateAnalysis(value) {
+  if (!value || typeof value.summary !== "string" || !Array.isArray(value.actionItems)) {
+    throw new Error("The AI response did not match Eddie's expected format.");
+  }
+  return {
+    summary: value.summary.slice(0,3000),
+    keyPoints: Array.isArray(value.keyPoints) ? value.keyPoints.filter(v=>typeof v==="string").slice(0,12) : [],
+    warnings: Array.isArray(value.warnings) ? value.warnings.filter(v=>typeof v==="string").slice(0,12) : [],
+    actionItems: value.actionItems.slice(0,30).filter(item=>item && typeof item.title==="string" && item.title.trim()).map(item=>({
+      title:item.title.trim().slice(0,200),
+      description:typeof item.description==="string"?item.description.slice(0,1000):"",
+      owner:typeof item.owner==="string" && item.owner.trim()?item.owner.trim().slice(0,80):null,
+      dueDate:typeof item.dueDate==="string" && /^\d{4}-\d{2}-\d{2}$/.test(item.dueDate)?item.dueDate:null,
+      priority:["Low","Medium","High"].includes(item.priority)?item.priority:"Medium",
+      needsClarification:Boolean(item.needsClarification) || !item.owner || !item.dueDate,
+      sourceText:typeof item.sourceText==="string"?item.sourceText.slice(0,500):""
+    }))
+  };
+}
+
+async function analyseWithGemini(noteText) {
+  const model = process.env.GEMINI_MODEL || "gemini-2.5-flash";
+  const endpoint = "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent";
+  const prompt = `You are Eddie, a careful personal assistant. Analyse the user's notes and return ONLY valid JSON matching this shape: ${JSON.stringify(responseShape)}.
+Rules:
+- Summarise only what the notes say. Do not invent facts.
+- Extract only genuine action items, not every sentence.
+- Never invent owners or due dates. Use null when not explicitly stated.
+- Convert an explicit calendar date to YYYY-MM-DD. If the year is absent, use the next occurrence of that month/day. Relative phrases such as "soon", "next week", "this Friday", or "tomorrow" are ambiguous unless a precise reference date is supplied: use null and add a warning.
+- If ownership is uncertain ("maybe ask Lerato"), set owner null and explain the uncertainty in warnings.
+- Set needsClarification true when owner or deadline is missing or ambiguous.
+- Keep sourceText as a short exact excerpt from the notes.
+- Priority should be High only when urgency is explicit; otherwise Medium or Low.
+- Use concise, helpful language.
+User notes:
+<NOTES>
+${noteText}
+</NOTES>`;
+  const response = await fetch(endpoint + "?key=" + encodeURIComponent(process.env.GEMINI_API_KEY), {
+    method:"POST",
+    headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:{temperature:0.1,responseMimeType:"application/json"}}),
+    signal:AbortSignal.timeout(30000)
+  });
+  const payload = await response.json();
+  if (!response.ok) {
+    const message = payload?.error?.message || "The AI provider request failed.";
+    throw new Error(message.slice(0,300));
+  }
+  const text = payload?.candidates?.[0]?.content?.parts?.map(part=>part.text||"").join("");
+  if (!text) throw new Error("The AI provider returned an empty response.");
+  return validateAnalysis(extractJson(text));
+}
+
+app.get("/api/health", (_req,res)=>res.json({status:"ok",service:"eddie-api",aiConfigured:Boolean(process.env.GEMINI_API_KEY)}));
+
+app.post("/api/notes/analyse", async (req,res)=>{
+  const noteText = typeof req.body?.noteText === "string" ? req.body.noteText.trim() : "";
+  if (!noteText) return res.status(400).json({error:"Please add some notes before asking Eddie to analyse them."});
+  if (noteText.length > 20000) return res.status(413).json({error:"These notes are too long. Please keep them under 20,000 characters."});
+  try {
+    if (process.env.GEMINI_API_KEY) {
+      const analysis = await analyseWithGemini(noteText);
+      return res.json({mode:"AI",analysis});
+    }
+    return res.json({mode:"demo",analysis:validateAnalysis(analyseWithRules(noteText))});
+  } catch(error) {
+    console.error("Notes analysis failed:",error.message);
+    return res.status(502).json({error:"Eddie couldn't complete the analysis. Please try again. Details: "+error.message.slice(0,180)});
+  }
+});
+
+app.listen(port,()=>console.log("Eddie API listening on http://localhost:"+port));
