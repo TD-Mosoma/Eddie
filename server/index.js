@@ -39,29 +39,44 @@ function parseExplicitDate(text) {
 }
 
 function analyseWithRules(noteText) {
-  const lines = noteText.split(/\n+/).map(line => line.trim()).filter(Boolean);
-  const candidates = lines.filter(line => /\b(will|to|need to|needs to|must|should|follow up|ask|prepare|finish|complete|review|send|write|update|test|book|confirm|decide|check|create|organise|organize|sort out)\b/i.test(line) && !/^#{1,3}\s/.test(line));
-  const actionItems = candidates.slice(0,20).map((line) => {
-    const clean = line.replace(/^[-*•\d.)\s]+/, "").replace(/[.!]+$/, "").trim();
+  // Split both bullet-style notes and paragraph-style notes into individual thoughts.
+  const lines = noteText
+    .split(/\n+/)
+    .flatMap(line => line.split(/(?<=[.!?])\s+/))
+    .map(line => line.trim())
+    .filter(Boolean);
+  const candidates = lines.filter(line =>
+    /\b(will|need to|needs to|must|should|follow up|ask|prepare|finish|complete|review|send|write|update|test|book|confirm|decide|check|create|organise|organize|sort out)\b/i.test(line) &&
+    !/^#{1,3}\s/.test(line)
+  );
+  const actionItems = candidates.slice(0,20).map(line => {
+    const clean = line.replace(/^[-*•\d.)\s]+/, "").replace(/[.!?]+$/, "").trim();
     let owner = null;
     const namedOwner = clean.match(/\b([A-Z][a-z]{1,20})\s+(?:will|to)\s+/);
     if (namedOwner) owner = namedOwner[1];
     else if (/\bI\s+will\s+/i.test(clean) || /^I\s+(?:need|should|must)\s+to\s+/i.test(clean)) owner = "You";
+    // Suggestions such as "I can ask Lerato?" are not confirmed assignments.
+    const uncertainOwner = /\b(maybe|might|possibly|can ask|could ask|not sure)\b/i.test(clean);
+    if (uncertainOwner) owner = null;
     const dueDate = parseExplicitDate(clean);
     const priority = /\b(urgent|asap|critical|immediately)\b/i.test(clean) ? "High" : "Medium";
-    const title = clean.replace(/^([A-Z][a-z]{1,20})\s+(?:will|to)\s+/,"").replace(/^I\s+will\s+/i,"").replace(/^I\s+(?:need|should|must)\s+to\s+/i,"").trim();
+    const title = clean
+      .replace(/^([A-Z][a-z]{1,20})\s+(?:will|to)\s+/, "")
+      .replace(/^I\s+will\s+/i, "")
+      .replace(/^I\s+(?:need|should|must)\s+to\s+/i, "")
+      .trim();
     return {
-      title: title.charAt(0).toUpperCase()+title.slice(1),
+      title: title.charAt(0).toUpperCase() + title.slice(1),
       description: "",
       owner,
       dueDate,
       priority,
-      needsClarification: !owner || !dueDate,
+      needsClarification: !owner || !dueDate || uncertainOwner,
       sourceText: line
     };
   }).filter(item => item.title.length > 3);
   const warnings = [];
-  if (actionItems.some(item => !item.owner)) warnings.push("Some actions do not have a clearly stated owner. Add one only when you can confirm it.");
+  if (actionItems.some(item => !item.owner)) warnings.push("Some actions do not have a clearly stated or confirmed owner. Add one only when you can confirm it.");
   if (actionItems.some(item => !item.dueDate)) warnings.push("Some actions have no explicit calendar deadline. No dates have been assumed.");
   if (!actionItems.length) warnings.push("No clear action statements were identified. You can still save this note and add tasks manually.");
   return {
