@@ -137,16 +137,45 @@ User notes:
 <NOTES>
 ${noteText}
 </NOTES>`;
-  const response = await fetch(endpoint + "?key=" + encodeURIComponent(process.env.GEMINI_API_KEY), {
-    method:"POST",
-    headers:{"Content-Type":"application/json"},
-    body:JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:{temperature:0.1,responseMimeType:"application/json"}}),
-    signal:AbortSignal.timeout(30000)
+  const requestUrl = endpoint + "?key=" + encodeURIComponent(process.env.GEMINI_API_KEY);
+  const requestBody = JSON.stringify({
+    contents:[{parts:[{text:prompt}]}],
+    generationConfig:{temperature:0.1,responseMimeType:"application/json"}
   });
-  const payload = await response.json();
-  if (!response.ok) {
-    const message = payload?.error?.message || "The AI provider request failed.";
-    throw new Error(message.slice(0,300));
+
+  // Gemini can take longer on first requests or when the service is busy.
+  // Retry only timeouts and temporary server/rate-limit failures.
+  let response;
+  let payload;
+  const maxAttempts = 2;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      response = await fetch(requestUrl, {
+        method:"POST",
+        headers:{"Content-Type":"application/json"},
+        body:requestBody,
+        signal:AbortSignal.timeout(90000)
+      });
+      payload = await response.json();
+      if (response.ok) break;
+
+      const retryable = response.status === 429 || response.status >= 500;
+      if (!retryable || attempt === maxAttempts) {
+        const message = payload?.error?.message || "The AI provider request failed.";
+        throw new Error(message.slice(0,300));
+      }
+    } catch (error) {
+      const timedOut = error?.name === "TimeoutError" || error?.name === "AbortError";
+      const retryable = timedOut || error?.name === "TypeError";
+      if (!retryable || attempt === maxAttempts) {
+        if (timedOut) {
+          throw new Error("Gemini took too long to respond after two attempts. Please try again in a moment.");
+        }
+        throw error;
+      }
+    }
+
+    await new Promise(resolve => setTimeout(resolve, 1200 * attempt));
   }
   const text = payload?.candidates?.[0]?.content?.parts?.map(part=>part.text||"").join("");
   if (!text) throw new Error("The AI provider returned an empty response.");
