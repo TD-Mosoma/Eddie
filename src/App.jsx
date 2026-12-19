@@ -75,7 +75,7 @@ export default function App() {
     setAnalysis(current=>({...current,actionItems:current.actionItems.map(item=>item.id===id?{...item,[field]:value}:item)}));
   }
   function saveApprovedTasks(){
-    const approved=(analysis?.actionItems || []).filter(item=>item.selected);
+    const approved=(analysis?.actionItems || []).filter(item=>item.selected && typeof item.title==="string" && item.title.trim());
     if(!approved.length) return;
     const additions=approved.filter(item=>!tasks.some(task=>task.title.trim().toLowerCase()===item.title.trim().toLowerCase())).map(item=>({
       id:crypto.randomUUID(),title:item.title.trim(),description:item.description || "",project:"From notes",
