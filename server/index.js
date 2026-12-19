@@ -46,7 +46,7 @@ function analyseWithRules(noteText) {
     .map(line => line.trim())
     .filter(Boolean);
   const candidates = lines.filter(line =>
-    /\b(will|need to|needs to|must|should|follow up|ask|prepare|finish|complete|review|send|write|update|test|book|confirm|decide|check|create|organise|organize|sort out)\b/i.test(line) &&
+    /\b(will|need to|needs to|must|should|follow up|ask|prepare|finish|complete|review|send|write|update|test|book|confirm|decide|check|create|organise|organize|sort out|maybe get|get.{0,60}sorted)\b/i.test(line) &&
     !/^#{1,3}\s/.test(line)
   );
   const actionItems = candidates.slice(0,20).map(line => {
