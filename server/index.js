@@ -120,13 +120,15 @@ function validateAnalysis(value, noteText = "") {
       const sourceText = typeof item.sourceText === "string" ? item.sourceText.slice(0,500) : "";
       // Resolve yearless explicit deadlines against the meeting date in the source note.
       const groundedDate = sourceText ? parseExplicitDate(sourceText, referenceDate) : null;
+      const dueDate = groundedDate;
+      const owner = typeof item.owner === "string" && item.owner.trim() ? item.owner.trim().slice(0,80) : null;
       return {
         title: item.title.trim().slice(0,200),
         description: typeof item.description === "string" ? item.description.slice(0,1000) : "",
-        owner: typeof item.owner === "string" && item.owner.trim() ? item.owner.trim().slice(0,80) : null,
-        dueDate: groundedDate || (typeof item.dueDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(item.dueDate) ? item.dueDate : null),
+        owner,
+        dueDate,
         priority: ["Low","Medium","High"].includes(item.priority) ? item.priority : "Medium",
-        needsClarification: Boolean(item.needsClarification) || !item.owner || !item.dueDate,
+        needsClarification: Boolean(item.needsClarification) || !owner || !dueDate,
         sourceText
       };
     });
