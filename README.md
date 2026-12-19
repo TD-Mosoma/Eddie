@@ -46,7 +46,7 @@ The default model is `gemini-2.5-flash`; override it with `GEMINI_MODEL` if need
 - Missing owners and dates remain blank and are flagged.
 - The demo analyser is deliberately basic; it is a fallback for UI testing, not a substitute for an AI model.
 - The Gemini prompt requests source excerpts and null values for unconfirmed owners/dates. Model output is validated before being returned, but human review remains essential.
-- If a note includes a clear `Date: 18 December 2026` reference, yearless explicit deadlines are resolved against that note date (for example, "by 22 December" becomes 2026-12-22). A deadline is only retained when its source excerpt supports it.
+- If a note includes a clear `Date: 18 December 2026` reference, yearless explicit deadlines are resolved against that note date (for example, "by 22 December" becomes 2026-12-22). Explicit years in the source are preserved. A deadline is only retained when its source excerpt supports it.
 - A deterministic backstop checks for named-person commitments phrased as "Name will ..." so an explicit commitment omitted by the model can still be proposed for review.
 
 ## Sample note sets
