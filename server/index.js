@@ -22,23 +22,33 @@ const responseShape = {
   }]
 };
 
-function parseExplicitDate(text) {
+function extractReferenceDate(noteText) {
+  const match = noteText.match(/(?:^|\\n)\\s*(?:meeting\\s+)?date\\s*:\\s*(\\d{1,2})\\s+(January|February|March|April|May|June|July|August|September|October|November|December)\\s+(\\d{4})/i);
+  if (!match) return null;
+  const monthNames = ["january","february","march","april","may","june","july","august","september","october","november","december"];
+  const month = monthNames.indexOf(match[2].toLowerCase());
+  const date = new Date(Date.UTC(Number(match[3]), month, Number(match[1])));
+  if (date.getUTCFullYear() !== Number(match[3]) || date.getUTCMonth() !== month || date.getUTCDate() !== Number(match[1])) return null;
+  return date;
+}
+
+function parseExplicitDate(text, referenceDate = null) {
   const match = text.match(/\b(?:by|before|due(?:\s+on)?)\s+(\d{1,2})\s+(January|February|March|April|May|June|July|August|September|October|November|December)\b/i);
   if (!match) return null;
   const monthNames = ["january","february","march","april","may","june","july","august","september","october","november","december"];
   const month = monthNames.indexOf(match[2].toLowerCase());
   const day = Number(match[1]);
-  const now = new Date();
-  let year = now.getFullYear();
+  const anchor = referenceDate || new Date();
+  let year = anchor.getUTCFullYear();
   let date = new Date(Date.UTC(year, month, day));
-  if (date < new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()))) {
+  if (date < new Date(Date.UTC(anchor.getUTCFullYear(), anchor.getUTCMonth(), anchor.getUTCDate()))) {
     date = new Date(Date.UTC(year + 1, month, day));
   }
   if (date.getUTCMonth() !== month || date.getUTCDate() !== day) return null;
   return date.toISOString().slice(0,10);
 }
 
-function analyseWithRules(noteText) {
+function analyseWithRules(noteText, referenceDate = extractReferenceDate(noteText)) {
   // Split both bullet-style notes and paragraph-style notes into individual thoughts.
   const lines = noteText
     .split(/\n+/)
@@ -60,7 +70,7 @@ function analyseWithRules(noteText) {
     // Suggestions such as "I can ask Lerato?" are not confirmed assignments.
     const uncertainOwner = /\b(maybe|might|possibly|can ask|could ask|not sure)\b/i.test(clean);
     if (uncertainOwner) owner = null;
-    const dueDate = parseExplicitDate(clean);
+    const dueDate = parseExplicitDate(clean, referenceDate);
     const priority = /\b(urgent|asap|critical|immediately)\b/i.test(clean) ? "High" : "Medium";
     const title = clean
       .replace(/^([A-Z][a-z]{1,20})\s+(?:will|to)\s+/, "")
@@ -99,24 +109,42 @@ function extractJson(text) {
   return JSON.parse(cleaned.slice(first,last+1));
 }
 
-function validateAnalysis(value) {
+function validateAnalysis(value, noteText = "") {
   if (!value || typeof value.summary !== "string" || !Array.isArray(value.actionItems)) {
     throw new Error("The AI response did not match Eddie's expected format.");
   }
-  return {
-    summary: value.summary.slice(0,3000),
+  const referenceDate = extractReferenceDate(noteText);
+  const actionItems = value.actionItems.slice(0,30).filter(item=>item && typeof item.title==="string" && item.title.trim()).map(item=>{
+    const sourceText = typeof item.sourceText==="string"?item.sourceText.slice(0,500):"";
+    // Resolve yearless explicit deadlines against the meeting date in the source note.
+    const groundedDate = sourceText ? parseExplicitDate(sourceText, referenceDate) : null;
+    return {
+      title:item.title.trim().slice(0,200),
     keyPoints: Array.isArray(value.keyPoints) ? value.keyPoints.filter(v=>typeof v==="string").slice(0,12) : [],
     warnings: Array.isArray(value.warnings) ? value.warnings.filter(v=>typeof v==="string").slice(0,12) : [],
-    actionItems: value.actionItems.slice(0,30).filter(item=>item && typeof item.title==="string" && item.title.trim()).map(item=>({
+    actionItems
       title:item.title.trim().slice(0,200),
       description:typeof item.description==="string"?item.description.slice(0,1000):"",
       owner:typeof item.owner==="string" && item.owner.trim()?item.owner.trim().slice(0,80):null,
       dueDate:typeof item.dueDate==="string" && /^\d{4}-\d{2}-\d{2}$/.test(item.dueDate)?item.dueDate:null,
       priority:["Low","Medium","High"].includes(item.priority)?item.priority:"Medium",
       needsClarification:Boolean(item.needsClarification) || !item.owner || !item.dueDate,
-      sourceText:typeof item.sourceText==="string"?item.sourceText.slice(0,500):""
-    }))
-  };
+      sourceText
+    };
+  });
+  // Deterministic backstop: retain explicit named-person commitments if the model omits one.
+  if (noteText) {
+    const ruleItems = analyseWithRules(noteText, referenceDate).actionItems;
+    for (const candidate of ruleItems) {
+      if (!candidate.owner || !/\\bwill\\b/i.test(candidate.sourceText)) continue;
+      const alreadyIncluded = actionItems.some(item =>
+        item.sourceText.trim().toLowerCase() === candidate.sourceText.trim().toLowerCase()
+      );
+      if (!alreadyIncluded) actionItems.push(candidate);
+    }
+  }
+  return {
+    summary: value.summary.slice(0,3000),
 }
 
 async function analyseWithGemini(noteText) {
@@ -125,9 +153,12 @@ async function analyseWithGemini(noteText) {
   const prompt = `You are Eddie, a careful personal assistant. Analyse the user's notes and return ONLY valid JSON matching this shape: ${JSON.stringify(responseShape)}.
 Rules:
 - Summarise only what the notes say. Do not invent facts.
-- Extract only genuine action items, not every sentence.
+- Extract EVERY genuine action or commitment, not just the first few. Check every bullet and sentence before returning; include separate actions separately.
+- Never omit a named person's explicit commitment (for example, "Thabo will prepare the demo script").
 - Never invent owners or due dates. Use null when not explicitly stated.
-- Convert an explicit calendar date to YYYY-MM-DD. If the year is absent, use the next occurrence of that month/day. Relative phrases such as "soon", "next week", "this Friday", or "tomorrow" are ambiguous unless a precise reference date is supplied: use null and add a warning.
+- The note's reference date is: ${extractReferenceDate(noteText)?.toISOString().slice(0,10) || "not explicitly provided"}.
+- For a deadline with a day and month but no year, use the year of the reference date if it is on or after that date; otherwise use the following year. Do not use a past year such as 2024 unless the note explicitly says 2024.
+- Convert an explicit calendar date to YYYY-MM-DD. Relative phrases such as "soon", "next week", "this Friday", or "tomorrow" are ambiguous unless a precise reference date is supplied: use null and add a warning.
 - If ownership is uncertain ("maybe ask Lerato"), set owner null and explain the uncertainty in warnings.
 - Set needsClarification true when owner or deadline is missing or ambiguous.
 - Keep sourceText as a short exact excerpt from the notes.
@@ -179,7 +210,7 @@ ${noteText}
   }
   const text = payload?.candidates?.[0]?.content?.parts?.map(part=>part.text||"").join("");
   if (!text) throw new Error("The AI provider returned an empty response.");
-  return validateAnalysis(extractJson(text));
+  return validateAnalysis(extractJson(text), noteText);
 }
 
 app.get("/api/health", (_req,res)=>res.json({status:"ok",service:"eddie-api",aiConfigured:Boolean(process.env.GEMINI_API_KEY)}));
@@ -193,7 +224,7 @@ app.post("/api/notes/analyse", async (req,res)=>{
       const analysis = await analyseWithGemini(noteText);
       return res.json({mode:"AI",analysis});
     }
-    return res.json({mode:"demo",analysis:validateAnalysis(analyseWithRules(noteText))});
+    return res.json({mode:"demo",analysis:validateAnalysis(analyseWithRules(noteText), noteText)});
   } catch(error) {
     console.error("Notes analysis failed:",error.message);
     return res.status(502).json({error:"Eddie couldn't complete the analysis. Please try again. Details: "+error.message.slice(0,180)});
