@@ -23,7 +23,7 @@ const responseShape = {
 };
 
 function extractReferenceDate(noteText) {
-  const match = noteText.match(/(?:^|\\n)\\s*(?:meeting\\s+)?date\\s*:\\s*(\\d{1,2})\\s+(January|February|March|April|May|June|July|August|September|October|November|December)\\s+(\\d{4})/i);
+  const match = noteText.match(/(?:^|\n)\s*(?:meeting\s+)?date\s*:\s*(\d{1,2})\s+(January|February|March|April|May|June|July|August|September|October|November|December)\s+(\d{4})/i);
   if (!match) return null;
   const monthNames = ["january","february","march","april","may","june","july","august","september","october","november","december"];
   const month = monthNames.indexOf(match[2].toLowerCase());
