@@ -46,7 +46,9 @@ function analyseWithRules(noteText) {
     .map(line => line.trim())
     .filter(Boolean);
   const candidates = lines.filter(line =>
-    /\b(will|need to|needs to|must|should|follow up|ask|prepare|finish|complete|review|send|write|update|test|book|confirm|decide|check|create|organise|organize|sort out|maybe get|get.{0,60}sorted)\b/i.test(line) &&
+    /\b(will|need to|needs to|must|should|follow up|prepare|finish|complete|review|send|write|update|test|book|confirm|decide|check|create|organise|organize|sort out|maybe get|get.{0,60}sorted)\b/i.test(line) &&
+    // A tentative offer to ask somebody is not itself a confirmed task.
+    !/\b(?:I can ask|I could ask|maybe ask|might ask|could ask)\b/i.test(line) &&
     !/^#{1,3}\s/.test(line)
   );
   const actionItems = candidates.slice(0,20).map(line => {
@@ -65,6 +67,7 @@ function analyseWithRules(noteText) {
       .replace(/^I\s+will\s+/i, "")
       .replace(/^I\s+(?:need|should|must)\s+to\s+/i, "")
       .replace(/^Need someone\s+to\s+/i, "Find someone to ")
+      .replace(/^Maybe get\s+/i, "Sort out ")
       .trim();
     return {
       title: title.charAt(0).toUpperCase() + title.slice(1),
