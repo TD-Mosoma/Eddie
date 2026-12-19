@@ -33,21 +33,20 @@ function extractReferenceDate(noteText) {
 }
 
 function parseExplicitDate(text, referenceDate = null) {
-  const match = text.match(/\b(?:by|before|due(?:\s+on)?)\s+(\d{1,2})\s+(January|February|March|April|May|June|July|August|September|October|November|December)\b/i);
+  const match = text.match(/\b(?:by|before|due(?:\s+on)?)\s+(\d{1,2})\s+(January|February|March|April|May|June|July|August|September|October|November|December)(?:\s+(\d{4}))?\b/i);
   if (!match) return null;
   const monthNames = ["january","february","march","april","may","june","july","august","september","october","november","december"];
   const month = monthNames.indexOf(match[2].toLowerCase());
   const day = Number(match[1]);
   const anchor = referenceDate || new Date();
-  let year = anchor.getUTCFullYear();
+  let year = match[3] ? Number(match[3]) : anchor.getUTCFullYear();
   let date = new Date(Date.UTC(year, month, day));
-  if (date < new Date(Date.UTC(anchor.getUTCFullYear(), anchor.getUTCMonth(), anchor.getUTCDate()))) {
+  if (!match[3] && date < new Date(Date.UTC(anchor.getUTCFullYear(), anchor.getUTCMonth(), anchor.getUTCDate()))) {
     date = new Date(Date.UTC(year + 1, month, day));
   }
   if (date.getUTCMonth() !== month || date.getUTCDate() !== day) return null;
   return date.toISOString().slice(0,10);
 }
-
 function analyseWithRules(noteText, referenceDate = extractReferenceDate(noteText)) {
   // Split both bullet-style notes and paragraph-style notes into individual thoughts.
   const lines = noteText
