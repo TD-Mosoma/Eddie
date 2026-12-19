@@ -2,40 +2,64 @@
 
 Eddie is an AI-powered personal organiser designed to turn unstructured notes into clear summaries and actionable tasks.
 
-## Status
-Initial foundation in progress. The dashboard and local task persistence are being built first; AI-powered note analysis will follow.
+## Current build
+- Responsive React dashboard with dark/light theme.
+- Task creation, completion, search, and browser-local persistence.
+- Notes workspace with sample notes, analysis, editable action proposals, source excerpts, warnings, and explicit approval before saving.
+- Express API with a local demo analyser and optional Gemini API integration.
 
 ## Stack
-React, JavaScript, Vite, Tailwind CSS, Node.js, Express, and browser localStorage.
+React, JavaScript, Vite, Tailwind CSS, Node.js, Express, and localStorage.
 
 ## Run locally
 Requirements: Node.js 20+ and npm.
 
-Frontend:
-
-    npm install
-    npm run dev
+Frontend (repository root):
+```bash
+npm install
+cp .env.example .env
+npm run dev
+```
 
 Backend (second terminal):
+```bash
+cd server
+npm install
+cp .env.example .env
+npm run dev
+```
 
-    cd server
-    npm install
-    npm run dev
+Frontend: http://localhost:5173
+API health check: http://localhost:3001/api/health
 
-The frontend normally runs at http://localhost:5173 and the API at http://localhost:3001. Check the API at /api/health.
+## Optional Gemini setup
+1. Create an API key in [Google AI Studio](https://aistudio.google.com/app/apikey).
+2. Put it in `server/.env` as `GEMINI_API_KEY=your_key_here`.
+3. Restart the backend.
 
-## Environment and security
-Copy .env.example to .env in the project root. Copy server/.env.example to server/.env for backend configuration. Keep private API keys on the server only. Never commit real .env files or expose secrets through VITE_ variables.
+The default model is `gemini-2.5-flash`; override it with `GEMINI_MODEL` if needed. The key stays on the server. Never put it in a `VITE_` variable or commit a real `.env` file. Without a key, the app uses a clearly labelled demo analyser.
 
-## Product decisions
-- JavaScript rather than TypeScript keeps the assessment implementation approachable.
-- AI-generated tasks must be reviewed and edited before saving.
-- Eddie must not invent owners or due dates; missing or ambiguous information should be flagged.
-- localStorage keeps the MVP simple, but data remains in the current browser and is not synced across devices.
-- The app should remain useful in demo mode without an AI provider key.
+## Notes analysis behaviour
+- The original note is preserved in browser-local history.
+- Eddie proposes action items, but never saves them automatically.
+- Review and edit each title, owner, due date, and priority, then select only the tasks you approve.
+- Missing owners and dates remain blank and are flagged.
+- The demo analyser is deliberately basic; it is a fallback for UI testing, not a substitute for an AI model.
+- The Gemini prompt requests source excerpts and null values for unconfirmed owners/dates. Model output is validated before being returned, but human review remains essential.
 
-## AI use
-AI assistance is being used for architecture planning, scaffolding, code review, and test-case design. Generated code and decisions are reviewed during implementation.
+## Sample note sets
+- `sample-notes/01-team-meeting.md`: explicit owners and calendar deadlines.
+- `sample-notes/02-messy-brainstorming.md`: ambiguous owners and vague timing.
+- `sample-notes/03-multi-project-plan.md`: actions across several projects.
 
-## Testing and limitations
-Three fictional sample note sets will cover a structured meeting, messy brainstorming, and a multi-project plan. AI analysis is not connected yet. Data is local to one browser; there are no accounts or cloud sync. Calendar/email integrations, notifications, voice, and advanced memory are outside the MVP scope. This README will be updated with a genuine AI failure observed during testing and its mitigation.
+## AI use during development
+AI assistance has been used for architecture planning, scaffolding, implementation support, and test-case design. Code and product decisions are reviewed and tested as development progresses.
+
+## AI failure and mitigation
+A real model failure and its correction will be documented after running the sample cases against the configured provider. Current safeguards include response validation, preservation of source notes, explicit uncertainty warnings, and mandatory human approval.
+
+## Limitations and future improvements
+- Tasks and note history are stored in the current browser only; there is no account or cloud sync.
+- The demo analyser uses simple rules and may miss context or misclassify lines.
+- The AI integration requires the developer to supply a valid Gemini API key.
+- Future work: stronger date resolution with a supplied reference date, projects, richer assistant conversation, authentication, cloud sync, reminders, and calendar integrations.
