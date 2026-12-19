@@ -63,3 +63,17 @@ A real model failure and its correction will be documented after running the sam
 - The demo analyser uses simple rules and may miss context or misclassify lines.
 - The AI integration requires the developer to supply a valid Gemini API key.
 - Future work: stronger date resolution with a supplied reference date, projects, richer assistant conversation, authentication, cloud sync, reminders, and calendar integrations.
+
+
+## Manual test checklist
+Run the frontend and API, then open Notes:
+1. Load each of the three sample notes and analyse it.
+2. Confirm the structured meeting retains Sarah/Kabelo/Thabo and their explicit calendar dates.
+3. Confirm vague phrases such as "soon", "next Friday", and "this week" are not silently converted to dates.
+4. Confirm "maybe ask Lerato" is not treated as confirmed ownership.
+5. Edit a proposed title, select one task, save it, and confirm it appears under My tasks.
+6. Leave all tasks unselected and confirm none are saved.
+7. Refresh the browser and confirm tasks and note history remain.
+8. Submit empty notes and notes over the character limit; confirm helpful validation.
+9. Stop the API and confirm the UI shows a connection error rather than pretending analysis succeeded.
+10. With Gemini configured, repeat the samples and review the AI output carefully; compare against the source notes before accepting tasks.
