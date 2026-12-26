@@ -152,7 +152,7 @@ function validateAnalysis(value, noteText = "") {
   };
 }
 async function analyseWithGemini(noteText) {
-  const model = process.env.GEMINI_MODEL || "gemini-2.5-flash";
+  const model = process.env.GEMINI_MODEL || "gemini-3.8-flash";
   const endpoint = "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent";
   const prompt = `You are Eddie, a careful personal assistant. Analyse the user's notes and return ONLY valid JSON matching this shape: ${JSON.stringify(responseShape)}.
 Rules:
@@ -217,6 +217,21 @@ ${noteText}
   return validateAnalysis(extractJson(text), noteText);
 }
 
+app.get("/api/diagnostics/gemini", async (_req,res)=>{
+  if (!process.env.GEMINI_API_KEY) return res.json({configured:false,reachable:false,message:"No Gemini API key is loaded by the backend."});
+  const model=process.env.GEMINI_MODEL || "gemini-3.8-flash";
+  const url="https://generativelanguage.googleapis.com/v1beta/models/"+encodeURIComponent(model)+":generateContent?key="+encodeURIComponent(process.env.GEMINI_API_KEY);
+  try {
+    const started=Date.now();
+    const response=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({contents:[{parts:[{text:"Reply with the single word OK."}]}],generationConfig:{maxOutputTokens:8,temperature:0}}),signal:AbortSignal.timeout(15000)});
+    const payload=await response.json().catch(()=>({}));
+    if (!response.ok) return res.json({configured:true,reachable:false,model,httpStatus:response.status,message:(payload?.error?.message || "Gemini returned an HTTP error.").slice(0,220),durationMs:Date.now()-started});
+    return res.json({configured:true,reachable:true,model,message:"Gemini connection successful.",durationMs:Date.now()-started});
+  } catch(error) {
+    return res.json({configured:true,reachable:false,model,message:error?.name==="TimeoutError" || error?.name==="AbortError" ? "The Gemini connection timed out." : (error.message || "Connection failed.").slice(0,220),errorType:error?.name || "Error"});
+  }
+});
+
 app.get("/api/health", (_req,res)=>res.json({status:"ok",service:"eddie-api",aiConfigured:Boolean(process.env.GEMINI_API_KEY)}));
 
 app.post("/api/notes/analyse", async (req,res)=>{
@@ -225,13 +240,20 @@ app.post("/api/notes/analyse", async (req,res)=>{
   if (noteText.length > 20000) return res.status(413).json({error:"These notes are too long. Please keep them under 20,000 characters."});
   try {
     if (process.env.GEMINI_API_KEY) {
-      const analysis = await analyseWithGemini(noteText);
-      return res.json({mode:"AI",analysis});
+      try {
+        const analysis = await analyseWithGemini(noteText);
+        return res.json({mode:"AI",analysis});
+      } catch(aiError) {
+        console.error("Gemini notes analysis failed; using local fallback:",aiError?.name || "Error",aiError.message);
+        const analysis = validateAnalysis(analyseWithRules(noteText),noteText);
+        analysis.warnings.unshift("Gemini is currently unavailable. This is a basic local analysis; check every suggested action carefully before saving.");
+        return res.json({mode:"demo-fallback",analysis,warning:"Live Gemini analysis failed; local fallback used."});
+      }
     }
     return res.json({mode:"demo",analysis:validateAnalysis(analyseWithRules(noteText), noteText)});
   } catch(error) {
-    console.error("Notes analysis failed:",error.message);
-    return res.status(502).json({error:"Eddie couldn't complete the analysis. Please try again. Details: "+error.message.slice(0,180)});
+    console.error("Notes analysis failed:",error?.name || "Error",error.message);
+    return res.status(500).json({error:"Eddie couldn't complete the analysis. Please check the backend logs and try again."});
   }
 });
 
@@ -257,7 +279,7 @@ app.post("/api/chat", async (req,res) => {
       method:"POST",
       headers:{"Content-Type":"application/json"},
       body:JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:{temperature:0.4,maxOutputTokens:700}}),
-      signal:AbortSignal.timeout(60000)
+      signal:AbortSignal.timeout(30000)
     });
     const payload = await response.json();
     if (!response.ok) throw new Error(payload?.error?.message || "Gemini chat request failed.");
@@ -265,8 +287,8 @@ app.post("/api/chat", async (req,res) => {
     if (!reply) throw new Error("Eddie received an empty response. Please try again.");
     return res.json({mode:"AI",reply});
   } catch(error) {
-    console.error("Assistant chat failed:",error.message);
-    return res.status(502).json({error:"Eddie couldn't respond just now. Please try again. Details: "+error.message.slice(0,140)});
+    console.error("Assistant chat failed:",error?.name || "Error",error.message);
+    return res.json({mode:"demo-fallback",reply:"I'm having trouble reaching Gemini right now, so live AI replies are temporarily unavailable. I haven't changed any of your tasks. You can still manage tasks and projects, and try chatting again shortly.",warning:"Gemini did not respond. This is a local fallback message, not an AI-generated answer."});
   }
 });
 
