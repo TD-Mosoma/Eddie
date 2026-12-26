@@ -232,7 +232,7 @@ app.get("/api/diagnostics/gemini", async (_req,res)=>{
   }
 });
 
-app.get("/api/health", (_req,res)=>res.json({status:"ok",service:"eddie-api",aiConfigured:Boolean(process.env.GEMINI_API_KEY)}));
+app.get("/api/health", (_req,res)=>res.json({status:"ok",service:"eddie-api",aiConfigured:Boolean(process.env.GEMINI_API_KEY),aiModel:process.env.GEMINI_MODEL || "gemini-3.8-flash"}));
 
 app.post("/api/notes/analyse", async (req,res)=>{
   const noteText = typeof req.body?.noteText === "string" ? req.body.noteText.trim() : "";
@@ -272,7 +272,7 @@ app.post("/api/chat", async (req,res) => {
   }
 
   try {
-    const model = process.env.GEMINI_MODEL || "gemini-2.5-flash";
+    const model = process.env.GEMINI_MODEL || "gemini-3.8-flash";
     const modelEndpoint = "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent";
     const prompt = "You are Eddie, a professional, concise personal assistant. Be warm but direct. Help the user plan, prioritise, and reason about their work. Use the supplied task context when relevant. Never claim you created, changed, deleted, sent, or scheduled anything; this chat cannot perform those actions. If the user wants notes converted into tasks, direct them to the Notes workspace. If information is missing, ask one focused question.\n\nTask context:\n" + (context || "No task context supplied.") + "\n\nUser: " + message;
     const response = await fetch(modelEndpoint + "?key=" + encodeURIComponent(process.env.GEMINI_API_KEY), {
