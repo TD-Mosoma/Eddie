@@ -235,4 +235,39 @@ app.post("/api/notes/analyse", async (req,res)=>{
   }
 });
 
+
+app.post("/api/chat", async (req,res) => {
+  const message = typeof req.body?.message === "string" ? req.body.message.trim() : "";
+  const context = typeof req.body?.context === "string" ? req.body.context.slice(0,5000) : "";
+  if (!message) return res.status(400).json({error:"Write a message before sending it to Eddie."});
+  if (message.length > 4000) return res.status(413).json({error:"Please keep messages under 4,000 characters."});
+
+  if (!process.env.GEMINI_API_KEY) {
+    return res.json({
+      mode:"demo",
+      reply:"I'm currently in demo mode, so I can't generate a live AI response. I can still help you organise information: open Notes to analyse meeting notes, review suggested actions, and save the tasks you approve. I won't claim to have changed anything unless you confirm it."
+    });
+  }
+
+  try {
+    const model = process.env.GEMINI_MODEL || "gemini-2.5-flash";
+    const modelEndpoint = "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent";
+    const prompt = "You are Eddie, a professional, concise personal assistant. Be warm but direct. Help the user plan, prioritise, and reason about their work. Use the supplied task context when relevant. Never claim you created, changed, deleted, sent, or scheduled anything; this chat cannot perform those actions. If the user wants notes converted into tasks, direct them to the Notes workspace. If information is missing, ask one focused question.\n\nTask context:\n" + (context || "No task context supplied.") + "\n\nUser: " + message;
+    const response = await fetch(modelEndpoint + "?key=" + encodeURIComponent(process.env.GEMINI_API_KEY), {
+      method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:{temperature:0.4,maxOutputTokens:700}}),
+      signal:AbortSignal.timeout(60000)
+    });
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload?.error?.message || "Gemini chat request failed.");
+    const reply = payload?.candidates?.[0]?.content?.parts?.map(part=>part.text||"").join("").trim();
+    if (!reply) throw new Error("Eddie received an empty response. Please try again.");
+    return res.json({mode:"AI",reply});
+  } catch(error) {
+    console.error("Assistant chat failed:",error.message);
+    return res.status(502).json({error:"Eddie couldn't respond just now. Please try again. Details: "+error.message.slice(0,140)});
+  }
+});
+
 app.listen(port,()=>console.log("Eddie API listening on http://localhost:"+port));
