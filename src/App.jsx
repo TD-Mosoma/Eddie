@@ -7,11 +7,11 @@ const starter = [
   { id: "3", title: "Sketch the dashboard layout", project: "Product design", due: "Yesterday", priority: "Low", done: true }
 ];
 const sampleNotes = [
-  { title: "Team meeting", text: "Eddie MVP team meeting — 18 December\n- Sarah will finish the onboarding wireframes by 22 December.\n- Kabelo to review the API contract by 21 December.\n- We need to decide on the AI provider at the next meeting. No owner assigned yet.\n- The dashboard should show open tasks and upcoming deadlines." },
+  { title: "Team meeting", text: "Eddie MVP team meeting\nDate: 18 December 2026\n- Sarah will finish the onboarding wireframes by 22 December.\n- Kabelo to review the API contract by 21 December.\n- We need to decide on the AI provider at the next meeting. No owner assigned yet.\n- The dashboard should show open tasks and upcoming deadlines." },
   { title: "Messy brainstorming", text: "Ideas for launch... maybe get the landing page sorted soon. Need someone to check the copy. I can ask Lerato? We should test the signup flow before launch but no date yet. Also think about a short demo video. Follow up with the team about the logo. Not sure who owns that." },
   { title: "Multi-project plan", text: "Project Eddie: Thabo to finish task filters by 5 January. I will write the README this week.\nPortfolio refresh: update project screenshots, owner not decided, aim for end of January.\nHackathon prep: book a planning session with the team next Friday. Naledi will prepare the problem statement before then." }
 ];
-const links = [{label:"Overview",icon:LayoutDashboard},{label:"Assistant",icon:MessageCircle},{label:"My tasks",icon:ListTodo},{label:"Projects",icon:FolderKanban},{label:"Notes",icon:FileText}];
+const links = [{label:"Overview",icon:LayoutDashboard},{label:"Assistant",icon:MessageCircle},{label:"My tasks",icon:ListTodo},{label:"Projects",icon:FolderKanban},{label:"Notes",icon:FileText},{label:"Settings",icon:Settings}];
 
 function Orb({small=false}) {
   return <div className={"orb-wrap " + (small ? "orb-small" : "")} aria-label="Eddie assistant orb"><div className="orb-halo"/><div className="orb-core"><span/></div></div>;
@@ -27,7 +27,14 @@ export default function App() {
   const [tasks,setTasks] = useState(()=>{try{return JSON.parse(localStorage.getItem("eddie.tasks")) || starter;}catch{return starter;}});
   const [notes,setNotes] = useState(()=>{try{return JSON.parse(localStorage.getItem("eddie.notes")) || [];}catch{return [];}});
   const [active,setActive] = useState("Overview");
-  const [dark,setDark] = useState(true);
+  const [dark,setDark] = useState(()=>localStorage.getItem("eddie.theme")!=="light");
+  const [projects,setProjects] = useState(()=>{try{return JSON.parse(localStorage.getItem("eddie.projects")) || [{id:"eddie",name:"Eddie MVP",description:"Build and prepare the Eddie assessment project.",status:"Active"}];}catch{return [];}});
+  const [newProject,setNewProject] = useState("");
+  const [chatInput,setChatInput] = useState("");
+  const [chatMessages,setChatMessages] = useState(()=>{try{return JSON.parse(localStorage.getItem("eddie.chat")) || [{role:"assistant",text:"Hello, I’m Eddie. I can help you think through priorities, plan your day, and make sense of your tasks. What would you like to work on?"}];}catch{return [];}});
+  const [chatBusy,setChatBusy] = useState(false);
+  const [chatError,setChatError] = useState("");
+  const [taskFilter,setTaskFilter] = useState("All");
   const [query,setQuery] = useState("");
   const [newTask,setNewTask] = useState("");
   const [showForm,setShowForm] = useState(false);
@@ -41,14 +48,40 @@ export default function App() {
   const [selectedSamples,setSelectedSamples] = useState("");
   useEffect(()=>{localStorage.setItem("eddie.tasks",JSON.stringify(tasks));},[tasks]);
   useEffect(()=>{localStorage.setItem("eddie.notes",JSON.stringify(notes));},[notes]);
+  useEffect(()=>{localStorage.setItem("eddie.projects",JSON.stringify(projects));},[projects]);
+  useEffect(()=>{localStorage.setItem("eddie.chat",JSON.stringify(chatMessages.slice(-40)));},[chatMessages]);
+  useEffect(()=>{localStorage.setItem("eddie.theme",dark?"dark":"light");},[dark]);
   const openTasks = tasks.filter(t=>!t.done);
   const completed = tasks.length-openTasks.length;
-  const filtered = tasks.filter(t=>t.title.toLowerCase().includes(query.toLowerCase()));
+  const filtered = tasks.filter(t=>t.title.toLowerCase().includes(query.toLowerCase()) && (taskFilter==="All" || (taskFilter==="Open"&&!t.done) || (taskFilter==="Completed"&&t.done)));
   function toggleTask(id){setTasks(current=>current.map(t=>t.id===id?{...t,done:!t.done}:t));}
   function addTask(e){
     e.preventDefault(); if(!newTask.trim()) return;
     setTasks(current=>[{id:crypto.randomUUID(),title:newTask.trim(),project:"Personal",due:"No date",priority:"Medium",done:false},...current]);
     setNewTask("");setShowForm(false);
+  }
+  function addProject(e){
+    e.preventDefault();
+    if(!newProject.trim()) return;
+    setProjects(current=>[{id:crypto.randomUUID(),name:newProject.trim(),description:"",status:"Active"},...current]);
+    setNewProject("");
+  }
+  async function sendChat(e){
+    e.preventDefault();
+    const message=chatInput.trim();
+    if(!message || chatBusy) return;
+    setChatInput("");setChatError("");
+    setChatMessages(current=>[...current,{role:"user",text:message}]);
+    setChatBusy(true);
+    try{
+      const base=(import.meta.env.VITE_API_BASE_URL || "http://localhost:3001").replace(/\/$/,"");
+      const context=tasks.slice(0,20).map(t=>"- "+t.title+" ("+(t.done?"completed":"open")+", "+(t.due||"no due date")+")").join("\n");
+      const response=await fetch(base+"/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({message,context})});
+      const payload=await response.json();
+      if(!response.ok) throw new Error(payload.error || "Eddie couldn't respond.");
+      setChatMessages(current=>[...current,{role:"assistant",text:payload.reply,mode:payload.mode}]);
+    }catch(error){setChatError(error.message || "Check that the Eddie API is running.");}
+    finally{setChatBusy(false);}
   }
   function loadSample(index){
     const sample=sampleNotes[index]; setNoteText(sample.text); setSelectedSamples(String(index)); setAnalysis(null); setNoteError(""); setSavedNoteId(null);
@@ -92,7 +125,7 @@ export default function App() {
       <div className="brand-row"><div className="brand-mark"><Sparkles size={19}/></div><span className="brand-name">eddie<span>.</span></span><button className="icon-button mobile-close" onClick={()=>setMobileOpen(false)} aria-label="Close menu"><X size={18}/></button></div>
       <div className="workspace-label">WORKSPACE</div>
       <nav className="nav-list" aria-label="Main navigation">{links.map(({label,icon:Icon})=><button key={label} className={"nav-item " + (active===label?"nav-active":"")} onClick={()=>{setActive(label);setMobileOpen(false);}}><Icon size={18}/><span>{label}</span>{label==="My tasks"&&<span className="nav-count">{openTasks.length}</span>}{label==="Notes"&&notes.length>0&&<span className="nav-count">{notes.length}</span>}</button>)}</nav>
-      <div className="sidebar-bottom"><div className="sidebar-tip"><Sparkles size={16}/><p>Your thoughts, organised.</p><span>One step at a time.</span></div><button className="nav-item"><Settings size={18}/><span>Settings</span></button><div className="profile-row"><div className="avatar">TM</div><div><strong>Your workspace</strong><span>Personal account</span></div></div></div>
+      <div className="sidebar-bottom"><div className="sidebar-tip"><Sparkles size={16}/><p>Your thoughts, organised.</p><span>One step at a time.</span></div><button className={"nav-item "+(active==="Settings"?"nav-active":"")} onClick={()=>setActive("Settings")}><Settings size={18}/><span>Settings</span></button><div className="profile-row"><div className="avatar">TM</div><div><strong>Your workspace</strong><span>Personal account</span></div></div></div>
     </aside>
     <main className="main-area">
       <header className="topbar"><button className="icon-button mobile-menu" onClick={()=>setMobileOpen(true)} aria-label="Open navigation"><Menu size={20}/></button><div className="breadcrumb"><span>Workspace</span><span>/</span><strong>{active}</strong></div><div className="top-actions"><label className="search-box"><Search size={16}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search tasks..." aria-label="Search tasks"/></label><button className="icon-button" aria-label="Notifications"><Bell size={18}/></button><button className="icon-button" onClick={()=>setDark(v=>!v)} aria-label="Toggle theme">{dark?<Sun size={18}/>:<Moon size={18}/>}</button></div></header>
