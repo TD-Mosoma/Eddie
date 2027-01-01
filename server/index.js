@@ -183,7 +183,7 @@ ${noteText}
   // Retry only timeouts and temporary server/rate-limit failures.
   let response;
   let payload;
-  const maxAttempts = 1;
+  const maxAttempts = 2;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
       response = await fetch(requestUrl, {
@@ -213,7 +213,11 @@ ${noteText}
       }
     }
 
-    await new Promise(resolve => setTimeout(resolve, 1200 * attempt));
+    // Brief backoff for temporary Gemini overload/rate-limit/server errors only.
+    if (attempt < maxAttempts) {
+      console.warn(`[Gemini Notes] retrying after temporary HTTP ${response?.status || "network"} failure`);
+      await new Promise(resolve => setTimeout(resolve, 5000));
+    }
   }
   const text = payload?.candidates?.[0]?.content?.parts?.map(part=>part.text||"").join("");
   if (!text) throw new Error("The AI provider returned an empty response.");
