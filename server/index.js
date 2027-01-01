@@ -176,7 +176,7 @@ ${noteText}
   const requestUrl = endpoint + "?key=" + encodeURIComponent(process.env.GEMINI_API_KEY);
   const requestBody = JSON.stringify({
     contents:[{parts:[{text:prompt}]}],
-    generationConfig:{temperature:0.1,responseMimeType:"application/json"}
+    generationConfig:{responseMimeType:"application/json",thinkingConfig:{thinkingLevel:"LOW"}}
   });
 
   // Gemini can take longer on first requests or when the service is busy.
@@ -226,7 +226,7 @@ app.get("/api/diagnostics/gemini", async (_req,res)=>{
   const url="https://generativelanguage.googleapis.com/v1beta/models/"+encodeURIComponent(model)+":generateContent?key="+encodeURIComponent(process.env.GEMINI_API_KEY);
   try {
     const started=Date.now();
-    const response=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({contents:[{parts:[{text:"Reply with the single word OK."}]}],generationConfig:{maxOutputTokens:8,temperature:0}}),signal:AbortSignal.timeout(60000)});
+    const response=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({contents:[{parts:[{text:"Reply with the single word OK."}]}],generationConfig:{maxOutputTokens:8,thinkingConfig:{thinkingLevel:"LOW"}}}),signal:AbortSignal.timeout(60000)});
     const payload=await response.json().catch(()=>({}));
     if (!response.ok) return res.json({configured:true,reachable:false,model,httpStatus:response.status,message:(payload?.error?.message || "Gemini returned an HTTP error.").slice(0,220),durationMs:Date.now()-started});
     return res.json({configured:true,reachable:true,model,message:"Gemini connection successful.",durationMs:Date.now()-started});
@@ -282,7 +282,7 @@ app.post("/api/chat", async (req,res) => {
     const response = await fetch(modelEndpoint + "?key=" + encodeURIComponent(process.env.GEMINI_API_KEY), {
       method:"POST",
       headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:{temperature:0.4,maxOutputTokens:700}}),
+      body:JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:{maxOutputTokens:700,thinkingConfig:{thinkingLevel:"LOW"}}}),
       signal:AbortSignal.timeout(90000)
     });
     const payload = await response.json();
