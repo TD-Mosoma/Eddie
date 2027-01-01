@@ -176,21 +176,21 @@ ${noteText}
   const requestUrl = endpoint + "?key=" + encodeURIComponent(process.env.GEMINI_API_KEY);
   const requestBody = JSON.stringify({
     contents:[{parts:[{text:prompt}]}],
-    generationConfig:{responseMimeType:"application/json",thinkingConfig:{thinkingLevel:"LOW"}}
+    generationConfig:{responseMimeType:"application/json",maxOutputTokens:1400,thinkingConfig:{thinkingLevel:"LOW"}}
   });
 
   // Gemini can take longer on first requests or when the service is busy.
   // Retry only timeouts and temporary server/rate-limit failures.
   let response;
   let payload;
-  const maxAttempts = 2;
+  const maxAttempts = 1;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
       response = await fetch(requestUrl, {
         method:"POST",
         headers:{"Content-Type":"application/json"},
         body:requestBody,
-        signal:AbortSignal.timeout(90000)
+        signal:AbortSignal.timeout(150000)
       });
       payload = await response.json();
       console.log(`[Gemini Notes] attempt ${attempt}/${maxAttempts}: HTTP ${response.status} in ${Date.now() - requestStartedAt}ms`);
@@ -207,7 +207,7 @@ ${noteText}
       console.error(`[Gemini Notes] attempt ${attempt}/${maxAttempts} failed after ${Date.now() - requestStartedAt}ms: ${error?.name || "Error"} - ${error?.message || "Unknown error"}`);
       if (!retryable || attempt === maxAttempts) {
         if (timedOut) {
-          throw new Error("Gemini took too long to respond after two attempts. Please try again in a moment.");
+          throw new Error("Gemini took too long to respond within 150 seconds. Please try again in a moment.");
         }
         throw error;
       }
