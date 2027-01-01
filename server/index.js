@@ -152,6 +152,7 @@ function validateAnalysis(value, noteText = "") {
   };
 }
 async function analyseWithGemini(noteText) {
+  const requestStartedAt = Date.now();
   const model = process.env.GEMINI_MODEL || "gemini-3.8-flash";
   const endpoint = "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent";
   const prompt = `You are Eddie, a careful personal assistant. Analyse the user's notes and return ONLY valid JSON matching this shape: ${JSON.stringify(responseShape)}.
@@ -192,6 +193,7 @@ ${noteText}
         signal:AbortSignal.timeout(90000)
       });
       payload = await response.json();
+      console.log(`[Gemini Notes] attempt ${attempt}/${maxAttempts}: HTTP ${response.status} in ${Date.now() - requestStartedAt}ms`);
       if (response.ok) break;
 
       const retryable = response.status === 429 || response.status >= 500;
@@ -202,6 +204,7 @@ ${noteText}
     } catch (error) {
       const timedOut = error?.name === "TimeoutError" || error?.name === "AbortError";
       const retryable = timedOut || error?.name === "TypeError";
+      console.error(`[Gemini Notes] attempt ${attempt}/${maxAttempts} failed after ${Date.now() - requestStartedAt}ms: ${error?.name || "Error"} - ${error?.message || "Unknown error"}`);
       if (!retryable || attempt === maxAttempts) {
         if (timedOut) {
           throw new Error("Gemini took too long to respond after two attempts. Please try again in a moment.");
@@ -223,7 +226,7 @@ app.get("/api/diagnostics/gemini", async (_req,res)=>{
   const url="https://generativelanguage.googleapis.com/v1beta/models/"+encodeURIComponent(model)+":generateContent?key="+encodeURIComponent(process.env.GEMINI_API_KEY);
   try {
     const started=Date.now();
-    const response=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({contents:[{parts:[{text:"Reply with the single word OK."}]}],generationConfig:{maxOutputTokens:8,temperature:0}}),signal:AbortSignal.timeout(15000)});
+    const response=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({contents:[{parts:[{text:"Reply with the single word OK."}]}],generationConfig:{maxOutputTokens:8,temperature:0}}),signal:AbortSignal.timeout(60000)});
     const payload=await response.json().catch(()=>({}));
     if (!response.ok) return res.json({configured:true,reachable:false,model,httpStatus:response.status,message:(payload?.error?.message || "Gemini returned an HTTP error.").slice(0,220),durationMs:Date.now()-started});
     return res.json({configured:true,reachable:true,model,message:"Gemini connection successful.",durationMs:Date.now()-started});
@@ -271,6 +274,7 @@ app.post("/api/chat", async (req,res) => {
     });
   }
 
+  const chatStartedAt = Date.now();
   try {
     const model = process.env.GEMINI_MODEL || "gemini-3.8-flash";
     const modelEndpoint = "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent";
@@ -279,15 +283,16 @@ app.post("/api/chat", async (req,res) => {
       method:"POST",
       headers:{"Content-Type":"application/json"},
       body:JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:{temperature:0.4,maxOutputTokens:700}}),
-      signal:AbortSignal.timeout(30000)
+      signal:AbortSignal.timeout(90000)
     });
     const payload = await response.json();
+    console.log(`[Gemini Assistant] HTTP ${response.status} in ${Date.now() - chatStartedAt}ms`);
     if (!response.ok) throw new Error(payload?.error?.message || "Gemini chat request failed.");
     const reply = payload?.candidates?.[0]?.content?.parts?.map(part=>part.text||"").join("").trim();
     if (!reply) throw new Error("Eddie received an empty response. Please try again.");
     return res.json({mode:"AI",reply});
   } catch(error) {
-    console.error("Assistant chat failed:",error?.name || "Error",error.message);
+    console.error(`[Gemini Assistant] failed after ${Date.now() - chatStartedAt}ms:`,error?.name || "Error",error.message);
     return res.json({mode:"demo-fallback",reply:"I'm having trouble reaching Gemini right now, so live AI replies are temporarily unavailable. I haven't changed any of your tasks. You can still manage tasks and projects, and try chatting again shortly.",warning:"Gemini did not respond. This is a local fallback message, not an AI-generated answer."});
   }
 });
